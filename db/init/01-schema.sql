@@ -106,9 +106,10 @@ create table if not exists public.liabilities (
 --  5. baby_events  — the 👶 tab
 -- ---------------------------------------------------------------------
 --  type: sleep | feeding | poop | pee | bath
---        | vitamin_d | iron | vitamin_b | dicogel | espumisan
+--        | vitamin_d | iron | vitamin_b | dicogel | espumisan | probiotic
+--        | eye_drops
+--        | other_medicine  (typed by hand; the name is in `note`)
 --        | vitamin    (retired: the single pill button, before the picker)
---        | probiotic  (retired: removed from the picker)
 --  Deliberately no CHECK constraint, so adding a supplement stays a
 --  front-end-only change.
 --  ended_at NULL means "instant event" for poop/pee/bath/vitamin, and
@@ -121,8 +122,12 @@ create table if not exists public.baby_events (
   started_at timestamptz not null default now(),
   ended_at   timestamptz,
   amount_ml  integer,
+  note       text,
   created_at timestamptz not null default now()
 );
+
+-- added after the first release; a no-op on a fresh database
+alter table public.baby_events add column if not exists note text;
 
 create index if not exists baby_events_started_at_idx on public.baby_events (started_at desc);
 

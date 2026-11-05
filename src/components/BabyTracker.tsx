@@ -39,7 +39,7 @@ const ACTIONS: BabyAction[] = [
   { type: BabyEventType.POOP, emoji: '💩', label: 'Kupa' },
   { type: BabyEventType.PEE, emoji: '💧', label: 'Siku' },
   { type: BabyEventType.BATH, emoji: '🛁', label: 'Kąpiel' },
-  { type: BabyEventType.VITAMIN, emoji: '💊', label: 'Suplementy', opensPicker: true },
+  { type: BabyEventType.VITAMIN, emoji: '💊', label: 'Leki', opensPicker: true },
 ];
 
 const SUPPLEMENTS: BabyAction[] = [
@@ -48,14 +48,25 @@ const SUPPLEMENTS: BabyAction[] = [
   { type: BabyEventType.VITAMIN_B, emoji: '⚡', label: 'Witamina B' },
   { type: BabyEventType.DICOGEL, emoji: '🧪', label: 'Dicogel' },
   { type: BabyEventType.ESPUMISAN, emoji: '🫧', label: 'Espumisan' },
+  { type: BabyEventType.PROBIOTIC, emoji: '🦠', label: 'Probiotyk' },
+  { type: BabyEventType.EYE_DROPS, emoji: '👁️', label: 'Krople do oczu' },
 ];
+
+// Logged from the free-text field; each row carries its own name in `note`.
+const CUSTOM_MEDICINE: BabyAction = {
+  type: BabyEventType.OTHER_MEDICINE,
+  emoji: '💊',
+  label: 'Inny lek',
+};
+
+// How many hand-typed names to offer back as one-tap rows in the picker.
+const RECENT_CUSTOM_LIMIT = 5;
 
 // No longer offered in the picker, but rows already logged under these types
 // still need a label, an emoji and the supplement highlight in the history.
 const RETIRED_SUPPLEMENTS: BabyAction[] = [
   // the old single pill button, before the picker existed
   { type: BabyEventType.VITAMIN, emoji: '💊', label: 'Witamina D' },
-  { type: BabyEventType.PROBIOTIC, emoji: '🦠', label: 'Probiotyk' },
 ];
 
 const QUICK_AMOUNTS = [30, 60, 90, 120, 150, 180];
@@ -66,6 +77,7 @@ const QUICK_SHIFTS = [5, 15, 30, 60];
 const ACTIONS_BY_TYPE = [
   ...ACTIONS.filter((action) => !action.opensPicker),
   ...SUPPLEMENTS,
+  CUSTOM_MEDICINE,
   ...RETIRED_SUPPLEMENTS,
 ].reduce((map, action) => {
   map[action.type] = action;
@@ -87,9 +99,14 @@ const getEnd = (event: BabyEvent, fallback: number) =>
   event.ended_at ? new Date(event.ended_at).getTime() : fallback;
 const SUPPLEMENT_TYPES: BabyEventType[] = [
   ...SUPPLEMENTS.map((supplement) => supplement.type),
+  CUSTOM_MEDICINE.type,
   ...RETIRED_SUPPLEMENTS.map((supplement) => supplement.type),
 ];
 const isSupplement = (type: BabyEventType) => SUPPLEMENT_TYPES.includes(type);
+const getLabel = (event: BabyEvent) =>
+  event.type === BabyEventType.OTHER_MEDICINE && event.note
+    ? event.note
+    : ACTIONS_BY_TYPE[event.type]?.label || event.type;
 const isToday = (isoDate: string) => new Date(isoDate).toDateString() === new Date().toDateString();
 
 // A duration event is only "running now" when nothing has happened since it
@@ -105,6 +122,8 @@ export const BabyTracker = ({ theme }: Props) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [pendingType, setPendingType] = useState<BabyEventType | null>(null);
   const [showSupplements, setShowSupplements] = useState<boolean>(false);
+  const [customName, setCustomName] = useState<string>('');
+  const [noteValue, setNoteValue] = useState<string>('');
   const [editEvent, setEditEvent] = useState<BabyEvent | null>(null);
   const [startValue, setStartValue] = useState<string>('');
   const [endValue, setEndValue] = useState<string>('');
@@ -155,6 +174,17 @@ export const BabyTracker = ({ theme }: Props) => {
     return map;
   }, [events]);
 
+  const recentCustomMedicines = useMemo(() => {
+    const byName = new Map<string, BabyEvent>();
+    events.forEach((event) => {
+      const name = event.type === BabyEventType.OTHER_MEDICINE ? event.note?.trim() : '';
+      if (name && !byName.has(name.toLowerCase())) {
+        byName.set(name.toLowerCase(), event);
+      }
+    });
+    return Array.from(byName.values()).slice(0, RECENT_CUSTOM_LIMIT);
+  }, [events]);
+
   const groups = useMemo(() => {
     const result: EventGroup[] = [];
     events.forEach((event) => {
@@ -170,7 +200,7 @@ export const BabyTracker = ({ theme }: Props) => {
     return result;
   }, [events]);
 
-  const handleAction = (action: BabyAction) => {
+  const handleAction = (action: BabyAction, note?: string) => {
     if (pendingType) {
       return;
     }
@@ -189,7 +219,9 @@ export const BabyTracker = ({ theme }: Props) => {
     const created = stoppedItself
       ? null
       : supabaseApi
-          .createBabyEvent({ type: action.type, started_at: timestamp })
+          // `note` is only sent when there is one, so every other event keeps
+          // working even before the column exists in the database.
+          .createBabyEvent({ type: action.type, started_at: timestamp, ...(note ? { note } : {}) })
           .then((res) => res);
     if (created) {
       requests.push(created);
@@ -199,6 +231,10 @@ export const BabyTracker = ({ theme }: Props) => {
       .then(() => getEvents())
       .then(() => created)
       .then((res) => {
+        if (res && res.error) {
+          window.alert(`Nie udało się zapisać: ${res.error.message}`);
+          return;
+        }
         // A feed is logged once it is already over, so ask for the amount now.
         const inserted = res && res.data ? res.data[0] : undefined;
         if (action.type === BabyEventType.FEEDING && inserted) {
@@ -214,6 +250,7 @@ export const BabyTracker = ({ theme }: Props) => {
     setStartValue(toDateTimeLocal(event.started_at));
     setEndValue(event.ended_at ? toDateTimeLocal(event.ended_at) : '');
     setAmountValue(event.amount_ml ? String(event.amount_ml) : '');
+    setNoteValue(event.note || '');
   };
 
   const closeEditDialog = () => {
@@ -221,6 +258,29 @@ export const BabyTracker = ({ theme }: Props) => {
     setStartValue('');
     setEndValue('');
     setAmountValue('');
+    setNoteValue('');
+  };
+
+  const closePicker = () => {
+    setShowSupplements(false);
+    setCustomName('');
+  };
+
+  const logCustomMedicine = (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = customName.trim();
+    if (!name) {
+      return;
+    }
+    // Typing "probiotyk" by hand should still count as the probiotic button,
+    // otherwise its "last given" stops telling the truth.
+    const known = SUPPLEMENTS.find((s) => s.label.toLowerCase() === name.toLowerCase());
+    closePicker();
+    if (known) {
+      handleAction(known);
+    } else {
+      handleAction(CUSTOM_MEDICINE, name);
+    }
   };
 
   // Both are UTC ISO strings of equal shape, so a string compare is a time compare.
@@ -254,6 +314,13 @@ export const BabyTracker = ({ theme }: Props) => {
     }
     if (editEvent.type === BabyEventType.FEEDING) {
       changes.amount_ml = amountValue ? +amountValue : null;
+    }
+    if (
+      editEvent.type === BabyEventType.OTHER_MEDICINE &&
+      noteValue.trim() &&
+      noteValue.trim() !== (editEvent.note || '')
+    ) {
+      changes.note = noteValue.trim();
     }
 
     if (!Object.keys(changes).length) {
@@ -371,7 +438,7 @@ export const BabyTracker = ({ theme }: Props) => {
                 >
                   <Emoji>{action?.emoji || '❓'}</Emoji>
                   <Flex flexDirection="column" flex={1} ml={2}>
-                    <ItemName theme={theme}>{action?.label || event.type}</ItemName>
+                    <ItemName theme={theme}>{getLabel(event)}</ItemName>
                     <Hours>
                       {formatHour(new Date(event.started_at))}
                       {event.ended_at ? ` – ${formatHour(new Date(event.ended_at))}` : ''}
@@ -410,23 +477,37 @@ export const BabyTracker = ({ theme }: Props) => {
       )}
 
       {showSupplements ? (
-        <Overlay onClick={() => setShowSupplements(false)}>
+        <Overlay onClick={closePicker}>
           <Dialog onClick={(e: React.MouseEvent) => e.stopPropagation()}>
             <DialogTitle>💊 Co podaliśmy?</DialogTitle>
-            {SUPPLEMENTS.map((supplement) => {
-              const last = lastByType[supplement.type];
+            {[
+              ...SUPPLEMENTS.map((supplement) => ({
+                key: supplement.type as string,
+                action: supplement,
+                label: supplement.label,
+                note: undefined as string | undefined,
+                last: lastByType[supplement.type],
+              })),
+              ...recentCustomMedicines.map((event) => ({
+                key: `custom:${event.note}`,
+                action: CUSTOM_MEDICINE,
+                label: event.note as string,
+                note: event.note as string,
+                last: event as BabyEvent | undefined,
+              })),
+            ].map(({ key, action, label, note, last }) => {
               const givenToday = !!last && isToday(last.started_at);
               return (
                 <SupplementRow
-                  key={supplement.type}
+                  key={key}
                   $done={givenToday}
                   onClick={() => {
-                    setShowSupplements(false);
-                    handleAction(supplement);
+                    closePicker();
+                    handleAction(action, note);
                   }}
                 >
-                  <Emoji>{supplement.emoji}</Emoji>
-                  <SupplementLabel>{supplement.label}</SupplementLabel>
+                  <Emoji>{action.emoji}</Emoji>
+                  <SupplementLabel>{label}</SupplementLabel>
                   <SupplementAgo $done={givenToday}>
                     {givenToday && last
                       ? `✓ dziś ${formatHour(new Date(last.started_at))}`
@@ -437,8 +518,23 @@ export const BabyTracker = ({ theme }: Props) => {
                 </SupplementRow>
               );
             })}
+            <CustomForm onSubmit={logCustomMedicine}>
+              <InputText
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="Inny lek — wpisz nazwę"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <Button
+                type="submit"
+                disabled={!customName.trim()}
+                style={{ opacity: customName.trim() ? 1 : 0.5 }}
+              >
+                Dodaj
+              </Button>
+            </CustomForm>
             <Flex justifyContent="flex-end" mt={3}>
-              <Button style={{ backgroundColor: 'grey' }} onClick={() => setShowSupplements(false)}>
+              <Button type="button" style={{ backgroundColor: 'grey' }} onClick={closePicker}>
                 Anuluj
               </Button>
             </Flex>
@@ -450,8 +546,19 @@ export const BabyTracker = ({ theme }: Props) => {
         <Overlay onClick={closeEditDialog}>
           <Dialog onClick={(e: React.MouseEvent) => e.stopPropagation()}>
             <DialogTitle>
-              {ACTIONS_BY_TYPE[editEvent.type]?.emoji} {ACTIONS_BY_TYPE[editEvent.type]?.label}
+              {ACTIONS_BY_TYPE[editEvent.type]?.emoji} {getLabel(editEvent)}
             </DialogTitle>
+
+            {editEvent.type === BabyEventType.OTHER_MEDICINE ? (
+              <>
+                <FieldLabel>Nazwa</FieldLabel>
+                <InputText
+                  value={noteValue}
+                  onChange={(e) => setNoteValue(e.target.value)}
+                  style={{ width: '100%' }}
+                />
+              </>
+            ) : null}
 
             <FieldLabel>{hasDuration(editEvent.type) ? 'Początek' : 'Kiedy?'}</FieldLabel>
             <InputText
@@ -651,6 +758,12 @@ const DialogTitle = styled.div`
   color: var(--gray-700);
   font-size: 18px;
   font-weight: 700;
+`;
+
+const CustomForm = styled.form`
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
 `;
 
 const SupplementRow = styled.div<{ $done?: boolean }>`

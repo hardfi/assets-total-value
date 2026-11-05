@@ -32,10 +32,12 @@ export enum BabyEventType {
   VITAMIN_D = 'vitamin_d',
   IRON = 'iron',
   VITAMIN_B = 'vitamin_b',
-  // Retired from the picker, kept so earlier rows still render.
   PROBIOTIC = 'probiotic',
   DICOGEL = 'dicogel',
   ESPUMISAN = 'espumisan',
+  EYE_DROPS = 'eye_drops',
+  // Anything typed by hand in the picker; the name itself lives in `note`.
+  OTHER_MEDICINE = 'other_medicine',
 }
 
 export type BabyEvent = {
@@ -44,6 +46,7 @@ export type BabyEvent = {
   started_at: string;
   ended_at?: string | null;
   amount_ml?: number | null;
+  note?: string | null;
 };
 
-export type BabyEventForm = Pick<BabyEvent, 'type' | 'started_at'>;
+export type BabyEventForm = Pick<BabyEvent, 'type' | 'started_at'> & { note?: string };
