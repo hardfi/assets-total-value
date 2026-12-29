@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 import { Flex } from 'rebass';
 
+import supabase from '../api/supabase';
 import BabyTracker from './BabyTracker';
 import { CurrencyBanner } from './CurrencyBanner';
 import { LiabilitiesList } from './LiabilitiesList';
@@ -23,6 +24,13 @@ const Shopping = () => {
     }
   }, []);
 
+  // A stray tap at 3am would mean digging out the token one-handed, so confirm.
+  const signOut = () => {
+    if (window.confirm('Wylogować?')) {
+      supabase.auth.signOut();
+    }
+  };
+
   const changeTheme = () => {
     const currentTheme = localStorage.getItem('theme');
     let newTheme = 'pink';
@@ -43,7 +51,12 @@ const Shopping = () => {
     >
       <BannerContainer>
         <CurrencyBanner>
-          <ThemeButton onClick={changeTheme}>C</ThemeButton>
+          <Flex>
+            <ThemeButton onClick={changeTheme}>C</ThemeButton>
+            <ThemeButton onClick={signOut} title="Wyloguj" style={{ marginLeft: 6 }}>
+              <i className="pi pi-sign-out" style={{ fontSize: 12 }} />
+            </ThemeButton>
+          </Flex>
         </CurrencyBanner>
       </BannerContainer>
       <TabView
